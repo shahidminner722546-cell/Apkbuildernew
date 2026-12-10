@@ -1,0 +1,38 @@
+name: Build APK Builder
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: unzip -q ./*.zip -d proj
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.7" }
+      - name: Build template
+        run: cd proj && gradle :template:assembleRelease -x lintVitalRelease --no-daemon
+      - name: Embed template and key
+        run: |
+          cd proj
+          mkdir -p builder/src/main/assets
+          cp template/build/outputs/apk/release/template-release-unsigned.apk builder/src/main/assets/template.apk
+          keytool -genkeypair -alias key -keyalg RSA -keysize 2048 -validity 36500 \
+            -storetype PKCS12 -keystore builder/src/main/assets/keystore.p12 \
+            -storepass android -keypass android -dname "CN=APK Builder"
+      - name: Build builder app
+        run: cd proj && gradle :builder:assembleDebug --no-daemon
+      - run: cp proj/builder/build/outputs/apk/debug/builder-debug.apk APK-Builder.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: APK-Builder, path: APK-Builder.apk }
+      - uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: APK-Builder.apk
